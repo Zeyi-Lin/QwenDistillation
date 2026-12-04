@@ -9,6 +9,8 @@
 
 ## 1. 实验摘要（Executive Summary）
 
+![Qwen3.5-4B Reasoning Distillation Benchmark](assets/benchmark_overview.png)
+
 - **全项目最新总冠军 Checkpoint**：**`grpo-v1`（三阶段：`sft-v2` 1 epoch → `opsd-v2` 40 步 → `grpo-v1` 40 步）**
   - **PyTRIO Sampler Weights**：`trio://run_p3p5xde406aj/sampler_weights/grpo-v1`
   - **PyTRIO Training State**：`trio://run_p3p5xde406aj/weights/grpo-v1-state`
