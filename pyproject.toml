@@ -1,0 +1,19 @@
+[project]
+name = "qwen-fable-cot"
+version = "0.1.0"
+description = "Distilling Claude Fable pure Chain-of-Thought into Qwen3.5-4B using PyTRIO and SwanLab"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pytrio>=0.2.7",
+    "torch>=2.5.0",
+    "datasets>=3.0.0",
+    "transformers>=4.51.0",
+    "huggingface-hub>=0.27.0",
+    "swanlab>=0.9.0",
+    "numpy>=1.26.0",
+    "tqdm>=4.66.0",
+]
+
+[tool.uv]
+package = false
