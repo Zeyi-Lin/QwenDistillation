@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fractions import Fraction
 import inspect
 import re
 from typing import Any
@@ -188,3 +189,76 @@ def weighted_nll(
     if denom <= 0.0:
         return None
     return float(-np.dot(logprobs, weights) / denom)
+
+
+def normalize_math_answer(text: str) -> str:
+    s = text.strip()
+    s = re.sub(r"\\(?:text|mathrm|mathbf|boxed)\{([^{}]*)\}", r"\1", s)
+    s = s.replace("$", "").replace(",", "").replace(" ", "").rstrip(".")
+    s = s.replace("\\left", "").replace("\\right", "")
+    s = s.replace("\\dfrac", "\\frac").replace("\\tfrac", "\\frac")
+    frac_match = re.fullmatch(r"(-?)\\frac\{([^{}]+)\}\{([^{}]+)\}", s)
+    if frac_match:
+        s = f"{frac_match.group(1)}{frac_match.group(2)}/{frac_match.group(3)}"
+    if s.startswith("(") and s.endswith(")") and "(" not in s[1:-1]:
+        s = s[1:-1]
+    return s.lower()
+
+
+def extract_boxed(text: str) -> str | None:
+    idx = text.rfind("\\boxed{")
+    if idx == -1:
+        return None
+    depth = 0
+    start = idx + len("\\boxed{")
+    for pos in range(start, len(text)):
+        if text[pos] == "{":
+            depth += 1
+        elif text[pos] == "}":
+            if depth == 0:
+                return text[start:pos].strip()
+            depth -= 1
+    return None
+
+
+def grade_math(answer_text: str, expected: str) -> bool:
+    if not answer_text.strip():
+        return False
+    pred = extract_boxed(answer_text)
+    if pred is None:
+        nums = re.findall(r"-?\d+(?:/\d+)?(?:\.\d+)?", answer_text)
+        pred = nums[-1] if nums else ""
+    p_norm = normalize_math_answer(pred)
+    e_norm = normalize_math_answer(expected)
+    if p_norm == e_norm:
+        return True
+    try:
+        return Fraction(p_norm) == Fraction(e_norm)
+    except Exception:
+        return False
+
+
+def grade_math_semantic(answer_text: str, expected: str) -> bool:
+    """Relaxed math grader tolerating LaTeX spacing, units, or leading 'x =' inside \\boxed{}."""
+    if grade_math(answer_text, expected):
+        return True
+    if not answer_text.strip():
+        return False
+    pred = extract_boxed(answer_text)
+    if pred is None:
+        return False
+
+    def clean_sem(s: str) -> str:
+        s = re.sub(r"\\[,;:! ]", "", s)
+        s = re.sub(r"\\text\{[^{}]*\}", "", s)
+        s = re.sub(r"^[a-zA-Z]\s*=\s*", "", s.strip())
+        return normalize_math_answer(s)
+
+    p_sem = clean_sem(pred)
+    e_sem = clean_sem(expected)
+    if p_sem == e_sem:
+        return True
+    try:
+        return Fraction(p_sem) == Fraction(e_sem)
+    except Exception:
+        return False

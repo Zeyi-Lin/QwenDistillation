@@ -33,6 +33,13 @@ METRIC_ROWS = [
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build a multi-run Markdown comparison table.")
     parser.add_argument("summaries", nargs="+", type=Path, help="Paths to summary.json files.")
+    parser.add_argument(
+        "--labels",
+        nargs="+",
+        default=None,
+        help="Optional short display names matching each summary file (e.g. base sft-v2 opsd-v2 dapo-v1).",
+    )
+    parser.add_argument("--title", default="实验对比汇总", help="Markdown table title.")
     parser.add_argument("--output", type=Path, default=Path("results/all_runs_comparison.md"))
     return parser.parse_args()
 
@@ -47,13 +54,20 @@ def fmt_val(v: Any) -> str:
 
 def main() -> None:
     args = parse_args()
-    runs = [json.loads(p.read_text(encoding="utf-8")) for p in args.summaries if p.exists()]
-    if not runs:
+    pairs: list[tuple[str, dict[str, Any]]] = []
+    for i, p in enumerate(args.summaries):
+        if not p.exists():
+            continue
+        data = json.loads(p.read_text(encoding="utf-8"))
+        label = args.labels[i] if (args.labels and i < len(args.labels)) else data["run_name"]
+        pairs.append((label, data))
+    if not pairs:
         raise ValueError("No valid summary.json files found.")
 
-    headers = ["指标"] + [r["run_name"] for r in runs]
+    headers = ["指标"] + [lbl for lbl, _ in pairs]
+    runs = [d for _, d in pairs]
     lines = [
-        "# 全实验对比汇总（E0 vs E1a vs E1b vs E3-OPSD）",
+        f"# {args.title}",
         "",
         "| " + " | ".join(headers) + " |",
         "| :--- | " + " | ".join([":---:"] * len(runs)) + " |",
