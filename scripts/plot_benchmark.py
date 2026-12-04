@@ -1,4 +1,4 @@
-"""Generate a publication-grade 4-panel Benchmark figure from verified experiment JSONs."""
+"""Generate a publication-grade 4-panel Benchmark figure across all 4 post-training stages."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import matplotlib.patches as mpatches
 import numpy as np
 
 
@@ -28,13 +27,14 @@ def main() -> None:
     s_opsd_4k = load_json("results/r4_e3_40_v2_4k/summary.json")["metrics"]
     s_opsd_8k = load_json("results/r4_e3_40_v2_8k/summary.json")["metrics"]
     s_grpo_4k = load_json("results/grpo_v1_4k/summary.json")["metrics"]
-    s_grpo_4k_sys = load_json("results/grpo_v1_4k_sys/summary.json")["metrics"]
     s_grpo_8k = load_json("results/grpo_v1_8k/summary.json")["metrics"]
+    s_v2_4k = load_json("results/grpo_opd_v2_4k/summary.json")["metrics"]
+    s_v2_4k_sys = load_json("results/grpo_opd_v2_4k_sys/summary.json")["metrics"]
+    s_v2_8k = load_json("results/grpo_opd_v2_8k/summary.json")["metrics"]
 
-    j_vs_base = load_json("results/grpo_v1_judge_vs_base/judge_summary.json")
-    j_vs_opsd = load_json("results/grpo_v1_judge_vs_opsd/judge_summary.json")
+    j_v2_vs_base = load_json("results/grpo_opd_v2_judge_vs_base/judge_summary.json")
+    j_v2_vs_grpo = load_json("results/grpo_opd_v2_judge_vs_grpo_v1/judge_summary.json")
 
-    # Styling: crisp modern publication theme (DejaVu Sans guarantees clean Unicode arrows & symbols)
     plt.rcParams.update(
         {
             "font.family": "sans-serif",
@@ -49,19 +49,19 @@ def main() -> None:
         }
     )
 
-    C_BASE = "#94A3B8"      # Slate gray
-    C_SFT = "#38BDF8"       # Sky blue
-    C_OPSD = "#F59E0B"      # Warm amber
-    C_GRPO = "#4F46E5"      # Deep indigo (hero)
-    C_GRPO_SYS = "#0D9488"  # Crisp teal (hero+sys)
+    C_BASE = "#94A3B8"     # Slate gray
+    C_SFT = "#38BDF8"      # Sky blue
+    C_OPSD = "#F59E0B"     # Warm amber
+    C_GRPO = "#818CF8"     # Soft indigo
+    C_V2 = "#4338CA"       # Deep royal indigo (hero)
+    C_V2_SYS = "#0D9488"   # Crisp emerald teal (hero+sys)
 
-    fig, axes = plt.subplots(2, 2, figsize=(16.5, 10.5), dpi=300)
-    fig.subplots_adjust(left=0.06, right=0.97, top=0.87, bottom=0.08, wspace=0.22, hspace=0.34)
+    fig, axes = plt.subplots(2, 2, figsize=(16.8, 10.6), dpi=300)
+    fig.subplots_adjust(left=0.055, right=0.975, top=0.87, bottom=0.085, wspace=0.21, hspace=0.38)
 
-    # Super title & subtitle
     fig.suptitle(
-        "Qwen3.5-4B Reasoning Distillation Benchmark: SFT → OPSD → GRPO (PyTRIO)",
-        fontsize=18,
+        "Qwen3.5-4B Reasoning Distillation Benchmark: SFT → OPSD → GRPO → GRPO+27B-OPD",
+        fontsize=17.5,
         fontweight="bold",
         color="#0F172A",
         y=0.96,
@@ -69,9 +69,9 @@ def main() -> None:
     fig.text(
         0.5,
         0.922,
-        "180-Item Strict-Closure Suite (100 MATH-500 + 50 HumanEval + 30 Built-in)  |  Blind CoT Quality by Qwen/Qwen3.8-27B Judge",
+        "180-Item Strict-Closure Suite (100 MATH-500 + 50 HumanEval + 30 Built-in)  |  27B Teacher & Judge: Qwen/Qwen3.8-27B (PyTRIO)",
         ha="center",
-        fontsize=11.5,
+        fontsize=11.0,
         color="#475569",
     )
 
@@ -82,7 +82,7 @@ def main() -> None:
         ax.set_axisbelow(True)
 
     # =========================================================================
-    # Panel A: 4K Stage-by-Stage Progression (Grouped Bars)
+    # Panel A: 4K Stage-by-Stage Progression (6 Bars per Metric)
     # =========================================================================
     ax = axes[0, 0]
     style_ax(ax, "y")
@@ -94,11 +94,12 @@ def main() -> None:
         ("sft-v2", s_sft_4k, C_SFT),
         ("opsd-v2", s_opsd_4k, C_OPSD),
         ("grpo-v1", s_grpo_4k, C_GRPO),
-        ("grpo-v1 (sys)", s_grpo_4k_sys, C_GRPO_SYS),
+        ("grpo-opd-v2", s_v2_4k, C_V2),
+        ("grpo-opd-v2 (sys)", s_v2_4k_sys, C_V2_SYS),
     ]
 
     x = np.arange(len(categories))
-    width = 0.155
+    width = 0.132
     offsets = (np.arange(len(models_a)) - (len(models_a) - 1) / 2.0) * width
 
     for idx, (label, metrics, color) in enumerate(models_a):
@@ -106,39 +107,39 @@ def main() -> None:
         bars = ax.bar(
             x + offsets[idx],
             vals,
-            width=width * 0.92,
+            width=width * 0.90,
             label=label,
             color=color,
             edgecolor="white",
-            linewidth=0.6,
+            linewidth=0.55,
             zorder=3,
         )
         for bar, val in zip(bars, vals):
-            is_hero = label.startswith("grpo-v1")
+            is_hero = "grpo-opd-v2" in label
             ax.text(
                 bar.get_x() + bar.get_width() / 2.0,
-                val + 1.3,
+                val + 1.2,
                 f"{val:.0f}",
                 ha="center",
                 va="bottom",
-                fontsize=7.8 if not is_hero else 8.3,
+                fontsize=7.3 if not is_hero else 7.8,
                 fontweight="bold" if is_hero else "normal",
                 color="#0F172A" if is_hero else "#475569",
             )
 
     ax.set_xticks(x)
-    ax.set_xticklabels(categories, fontsize=9.8, fontweight="medium")
-    ax.set_ylabel("Score (%)", fontsize=10.5, fontweight="bold")
-    ax.set_ylim(0, 104)
-    ax.set_title("A. 4K Budget Progression (Empty Prompt & Prompted)", fontsize=12.5, fontweight="bold", pad=12, loc="left")
+    ax.set_xticklabels(categories, fontsize=9.6, fontweight="medium")
+    ax.set_ylabel("Score (%)", fontsize=10.4, fontweight="bold")
+    ax.set_ylim(0, 102)
+    ax.set_title("A. 4K Budget Progression Across All Stages", fontsize=12.4, fontweight="bold", pad=11, loc="left")
     ax.legend(
         loc="upper center",
         bbox_to_anchor=(0.5, -0.15),
-        ncol=5,
+        ncol=3,
         frameon=False,
-        fontsize=8.8,
+        fontsize=8.3,
         handlelength=1.1,
-        columnspacing=1.0,
+        columnspacing=1.1,
     )
 
     # =========================================================================
@@ -147,13 +148,12 @@ def main() -> None:
     ax = axes[0, 1]
     style_ax(ax, "both")
 
-    # Trajectory lines (4K -> 8K)
     ax.plot(
         [s_base_4k["avg_think_tokens"], s_base_8k["avg_think_tokens"]],
         [s_base_4k["objective_math_code_acc"] * 100, s_base_8k["objective_math_code_acc"] * 100],
         linestyle="--",
         color=C_BASE,
-        linewidth=2.0,
+        linewidth=1.9,
         zorder=2,
         label="base (4K → 8K)",
     )
@@ -162,80 +162,89 @@ def main() -> None:
         [s_opsd_4k["objective_math_code_acc"] * 100, s_opsd_8k["objective_math_code_acc"] * 100],
         linestyle="--",
         color=C_OPSD,
-        linewidth=2.0,
+        linewidth=1.9,
         zorder=2,
         label="opsd-v2 (4K → 8K)",
     )
     ax.plot(
         [s_grpo_4k["avg_think_tokens"], s_grpo_8k["avg_think_tokens"]],
         [s_grpo_4k["objective_math_code_acc"] * 100, s_grpo_8k["objective_math_code_acc"] * 100],
-        linestyle="-",
+        linestyle="-.",
         color=C_GRPO,
-        linewidth=2.6,
+        linewidth=2.0,
         zorder=3,
         label="grpo-v1 (4K → 8K)",
     )
+    ax.plot(
+        [s_v2_4k["avg_think_tokens"], s_v2_8k["avg_think_tokens"]],
+        [s_v2_4k["objective_math_code_acc"] * 100, s_v2_8k["objective_math_code_acc"] * 100],
+        linestyle="-",
+        color=C_V2,
+        linewidth=2.6,
+        zorder=4,
+        label="grpo-opd-v2 (4K → 8K)",
+    )
 
     points = [
-        ("base-4k", s_base_4k, C_BASE, "o", 95, (14, -14)),
-        ("base-8k", s_base_8k, C_BASE, "s", 95, (-64, 12)),
-        ("sft-v2-4k", s_sft_4k, C_SFT, "D", 95, (12, -14)),
-        ("opsd-v2-4k", s_opsd_4k, C_OPSD, "o", 95, (12, -14)),
-        ("opsd-v2-8k", s_opsd_8k, C_OPSD, "s", 95, (-72, 12)),
-        ("grpo-v1-4k", s_grpo_4k, C_GRPO, "*", 250, (-48, -38)),
-        ("grpo-v1-8k", s_grpo_8k, C_GRPO, "*", 280, (14, -8)),
-        ("grpo-v1-4k (sys)", s_grpo_4k_sys, C_GRPO_SYS, "*", 270, (10, 8)),
+        ("base-4k", s_base_4k, C_BASE, "o", 85, (12, -14), False),
+        ("base-8k", s_base_8k, C_BASE, "s", 85, (-68, 12), False),
+        ("sft-v2-4k", s_sft_4k, C_SFT, "D", 85, (10, -24), False),
+        ("opsd-v2-4k", s_opsd_4k, C_OPSD, "o", 85, (10, -14), False),
+        ("opsd-v2-8k", s_opsd_8k, C_OPSD, "s", 85, (-68, 12), False),
+        ("grpo-v1-4k", s_grpo_4k, C_GRPO, "^", 100, (-54, -38), False),
+        ("grpo-v1-8k", s_grpo_8k, C_GRPO, "^", 110, (12, 8), False),
+        ("grpo-opd-v2-4k", s_v2_4k, C_V2, "*", 260, (-66, -24), True),
+        ("grpo-opd-v2-8k", s_v2_8k, C_V2, "*", 260, (12, -26), True),
+        ("grpo-opd-v2 (sys)", s_v2_4k_sys, C_V2_SYS, "*", 280, (10, 6), True),
     ]
 
-    for name, m, color, marker, sz, offset in points:
+    for name, m, color, marker, sz, offset, is_hero in points:
         px = m["avg_think_tokens"]
         py = m["objective_math_code_acc"] * 100.0
-        ax.scatter(px, py, c=color, marker=marker, s=sz, edgecolors="white", linewidth=1.0, zorder=5)
-        is_hero = "grpo-v1" in name
-        extra = " · 3.6×" if "(sys)" in name else ""
+        ax.scatter(px, py, c=color, marker=marker, s=sz, edgecolors="white", linewidth=0.9, zorder=5)
+        extra = " · 3.94×" if "(sys)" in name else ""
         ax.annotate(
             f"{name}\n({py:.1f}%, {px:.0f}t{extra})",
             xy=(px, py),
             xytext=offset,
             textcoords="offset points",
-            fontsize=8.0 if not is_hero else 8.3,
+            fontsize=7.6 if not is_hero else 8.1,
             fontweight="bold" if is_hero else "normal",
             color="#0F172A" if is_hero else "#334155",
-            bbox=dict(boxstyle="round,pad=0.22", fc="white", ec=color, alpha=0.92, lw=0.9) if is_hero else None,
+            bbox=dict(boxstyle="round,pad=0.22", fc="white", ec=color, alpha=0.93, lw=0.9) if is_hero else None,
             zorder=6,
         )
 
-    # Top-left Pareto indicator (well clear of grpo-v1-4k (sys) at y=75.9)
     ax.annotate(
         "Pareto Optimal (Higher Acc, Fewer Tokens)",
-        xy=(960, 85.6),
-        xytext=(1460, 85.6),
+        xy=(920, 88.2),
+        xytext=(1460, 88.2),
         arrowprops=dict(arrowstyle="->", color="#0D9488", lw=1.8),
-        fontsize=8.8,
+        fontsize=8.6,
         fontweight="bold",
         color="#0F766E",
         va="center",
     )
 
-    ax.set_xlabel("Average <think> Tokens (Lower = Faster & Cheaper)", fontsize=10.2, fontweight="bold")
-    ax.set_ylabel("Math + Code Combined Accuracy (%)", fontsize=10.2, fontweight="bold")
-    ax.set_xlim(800, 4800)
-    ax.set_ylim(40, 89.5)
-    ax.set_title("B. Accuracy–Efficiency Pareto Frontier (4K & 8K)", fontsize=12.5, fontweight="bold", pad=12, loc="left")
-    ax.legend(loc="lower right", frameon=True, facecolor="white", edgecolor="#E2E8F0", fontsize=8.8)
+    ax.set_xlabel("Average <think> Tokens (Lower = Faster & Cheaper)", fontsize=10.1, fontweight="bold")
+    ax.set_ylabel("Math + Code Combined Accuracy (%)", fontsize=10.1, fontweight="bold")
+    ax.set_xlim(760, 4800)
+    ax.set_ylim(40, 92.0)
+    ax.set_title("B. Accuracy–Efficiency Pareto Frontier (4K & 8K)", fontsize=12.4, fontweight="bold", pad=11, loc="left")
+    ax.legend(loc="lower right", frameon=True, facecolor="white", edgecolor="#E2E8F0", fontsize=8.3)
 
     # =========================================================================
-    # Panel C: 8K High-Budget Empty-Prompt Comparison
+    # Panel C: 8K High-Budget Empty-Prompt Comparison (base vs grpo-v1 vs grpo-opd-v2)
     # =========================================================================
     ax = axes[1, 0]
     style_ax(ax, "y")
-    cats_c = ["MATH-500\n(Strict)", "HumanEval\n(50 items)", "Math + Code\n(166 items)", "General Logic\n(Strict)", "<think>\nClosure"]
-    keys_c = ["math500_acc", "humaneval_acc", "objective_math_code_acc", "general_strict_rate", "think_close_rate"]
+    cats_c = ["MATH-500\n(Strict)", "HumanEval\n(50 items)", "Math + Code\n(166 items)", "IFEval\n(Format)", "<think>\nClosure"]
+    keys_c = ["math500_acc", "humaneval_acc", "objective_math_code_acc", "ifeval_mini_acc", "think_close_rate"]
 
     models_c = [
-        ("base-8k (4,293 tok)", s_base_8k, C_BASE),
-        ("opsd-v2-8k (3,259 tok)", s_opsd_8k, C_OPSD),
-        ("grpo-v1-8k (2,383 tok, -44.5%)", s_grpo_8k, C_GRPO),
+        ("base-8k (4,293t)", s_base_8k, C_BASE),
+        ("grpo-v1-8k (2,383t)", s_grpo_8k, C_GRPO),
+        ("grpo-opd-v2-8k (2,233t, -48%)", s_v2_8k, C_V2),
     ]
 
     x_c = np.arange(len(cats_c))
@@ -262,44 +271,43 @@ def main() -> None:
                 f"{val:.1f}" if val < 100 else "100",
                 ha="center",
                 va="bottom",
-                fontsize=7.9 if is_hero else 7.5,
+                fontsize=7.9 if is_hero else 7.4,
                 fontweight="bold" if is_hero else "normal",
                 color="#0F172A" if is_hero else "#475569",
             )
 
-    # Delta highlight badges above MATH-500 and HumanEval
     ax.text(
         0 + offs_c[2],
-        s_grpo_8k["math500_acc"] * 100 + 7.5,
-        "+21.0%",
+        s_v2_8k["math500_acc"] * 100 + 7.5,
+        "+22.0%",
         ha="center",
-        fontsize=8.5,
+        fontsize=8.3,
         fontweight="bold",
-        color="#4338CA",
+        color="#3730A3",
         bbox=dict(boxstyle="round,pad=0.2", fc="#EEF2FF", ec="#818CF8", lw=0.8),
     )
     ax.text(
-        1 + offs_c[2],
-        s_grpo_8k["humaneval_acc"] * 100 + 6.5,
-        "+6.0%",
+        4 + offs_c[2],
+        s_v2_8k["think_close_rate"] * 100 + 7.2,
+        "+18.8%",
         ha="center",
-        fontsize=8.5,
+        fontsize=8.3,
         fontweight="bold",
-        color="#4338CA",
+        color="#3730A3",
         bbox=dict(boxstyle="round,pad=0.2", fc="#EEF2FF", ec="#818CF8", lw=0.8),
     )
 
     ax.set_xticks(x_c)
     ax.set_xticklabels(cats_c, fontsize=9.5, fontweight="medium")
-    ax.set_ylabel("Score (%)", fontsize=10.5, fontweight="bold")
-    ax.set_ylim(0, 108)
-    ax.set_title("C. 8K High-Budget Benchmark (Zero System Prompt)", fontsize=12.5, fontweight="bold", pad=12, loc="left")
+    ax.set_ylabel("Score (%)", fontsize=10.4, fontweight="bold")
+    ax.set_ylim(0, 112)
+    ax.set_title("C. 8K High-Budget Benchmark (Zero System Prompt)", fontsize=12.4, fontweight="bold", pad=11, loc="left")
     ax.legend(
         loc="upper center",
         bbox_to_anchor=(0.5, -0.15),
         ncol=3,
         frameon=False,
-        fontsize=8.7,
+        fontsize=8.4,
     )
 
     # =========================================================================
@@ -310,19 +318,16 @@ def main() -> None:
     dims = ["overall", "conciseness", "faithfulness", "verification", "clarity"]
     dim_labels = ["Overall", "Conciseness", "Faithfulness", "Verification", "Clarity"]
 
-    base_j = [j_vs_base["baseline_scores"][d] for d in dims]
-    opsd_j = [j_vs_opsd["baseline_scores"][d] for d in dims]
-    grpo_j = [
-        (j_vs_base["candidate_scores"][d] + j_vs_opsd["candidate_scores"][d]) / 2.0
-        for d in dims
-    ]
+    base_j = [j_v2_vs_base["baseline_scores"][d] for d in dims]
+    grpo1_j = [j_v2_vs_grpo["baseline_scores"][d] for d in dims]
+    v2_j = [j_v2_vs_base["candidate_scores"][d] for d in dims]
 
     y_d = np.arange(len(dims))
     h_d = 0.25
 
     b1 = ax.barh(y_d - h_d, base_j, height=h_d * 0.9, label="base", color=C_BASE, edgecolor="white", zorder=3)
-    b2 = ax.barh(y_d, opsd_j, height=h_d * 0.9, label="opsd-v2", color=C_OPSD, edgecolor="white", zorder=3)
-    b3 = ax.barh(y_d + h_d, grpo_j, height=h_d * 0.9, label="grpo-v1 (avg of 2 blind runs)", color=C_GRPO, edgecolor="white", zorder=3)
+    b2 = ax.barh(y_d, grpo1_j, height=h_d * 0.9, label="grpo-v1", color=C_GRPO, edgecolor="white", zorder=3)
+    b3 = ax.barh(y_d + h_d, v2_j, height=h_d * 0.9, label="grpo-opd-v2", color=C_V2, edgecolor="white", zorder=3)
 
     for bars, is_hero in [(b1, False), (b2, False), (b3, True)]:
         for bar in bars:
@@ -333,43 +338,42 @@ def main() -> None:
                 f"{w:.2f}",
                 va="center",
                 ha="left",
-                fontsize=8.5 if is_hero else 8.0,
+                fontsize=8.4 if is_hero else 7.9,
                 fontweight="bold" if is_hero else "normal",
                 color="#0F172A" if is_hero else "#475569",
             )
 
-    # Pairwise Win-Rate callout box placed cleanly in dedicated bottom band (zero overlap with bars)
     win_text = (
-        f"27B Blind A/B Win Rates (30 items):   "
-        f"grpo-v1 vs base: {j_vs_base['candidate_win_rate']*100:.1f}% Win ({j_vs_base['candidate_wins']}W-{j_vs_base['ties']}T-{j_vs_base['baseline_wins']}L)   |   "
-        f"grpo-v1 vs opsd-v2: {j_vs_opsd['candidate_win_rate']*100:.1f}% Win ({j_vs_opsd['candidate_wins']}W-{j_vs_opsd['ties']}T-{j_vs_opsd['baseline_wins']}L)"
+        f"27B Blind A/B (30 items):   "
+        f"grpo-opd-v2 vs base: {j_v2_vs_base['candidate_win_rate']*100:.1f}% Win ({j_v2_vs_base['candidate_wins']}W-{j_v2_vs_base['ties']}T-{j_v2_vs_base['baseline_wins']}L)   |   "
+        f"vs grpo-v1: Overall +{j_v2_vs_grpo['candidate_scores']['overall'] - j_v2_vs_grpo['baseline_scores']['overall']:.3f} (4/4 dims higher)"
     )
     ax.text(
         0.5,
-        0.045,
+        0.04,
         win_text,
         transform=ax.transAxes,
         ha="center",
         va="bottom",
-        fontsize=7.0,
+        fontsize=6.9,
         fontweight="bold",
         color="#1E293B",
-        bbox=dict(boxstyle="round,pad=0.35", fc="#EEF2FF", ec="#A5B4FC", lw=0.9, alpha=0.98),
+        bbox=dict(boxstyle="round,pad=0.34", fc="#EEF2FF", ec="#A5B4FC", lw=0.9, alpha=0.98),
         zorder=6,
     )
 
     ax.set_yticks(y_d)
-    ax.set_yticklabels(dim_labels, fontsize=10.0, fontweight="medium")
-    ax.set_xlabel("Blind Judge Score (1–5 Scale, Higher is Better)", fontsize=10.2, fontweight="bold")
+    ax.set_yticklabels(dim_labels, fontsize=9.8, fontweight="medium")
+    ax.set_xlabel("Blind Judge Score (1–5 Scale, Higher is Better)", fontsize=10.1, fontweight="bold")
     ax.set_xlim(0, 5.15)
     ax.set_ylim(-1.15, 4.55)
-    ax.set_title("D. Blind CoT Quality Evaluation (Qwen/Qwen3.8-27B Judge)", fontsize=12.5, fontweight="bold", pad=12, loc="left")
+    ax.set_title("D. Blind CoT Quality Evaluation (Qwen/Qwen3.8-27B Judge)", fontsize=12.4, fontweight="bold", pad=11, loc="left")
     ax.legend(
         loc="upper center",
         bbox_to_anchor=(0.5, -0.15),
         ncol=3,
         frameon=False,
-        fontsize=8.8,
+        fontsize=8.7,
     )
 
     png_path = OUT_DIR / "benchmark_overview.png"
