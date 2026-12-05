@@ -61,10 +61,13 @@ trio.configure(request_timeout_seconds=600)
 DEEPMATH_SHARDS = 10
 DEFAULT_TEACHER_MODEL = "Qwen/Qwen3.8-27B"
 DEFAULT_TEACHER_MATH_SYS = (
-    "You are a rigorous math expert. Solve problems accurately, concisely, and without repetition."
+    "You are a concise, rigorous math expert. Inside <think>, reason directly and efficiently "
+    "in brief steps without self-doubt or repetition, then immediately give the exact final answer in \\boxed{}."
 )
 DEFAULT_TEACHER_CODE_SYS = (
-    "You are a rigorous Python algorithms expert. Write clean, bug-free, concise Python solutions without repetition."
+    "You are a careful Python algorithms expert. Inside <think>, thoroughly verify edge cases "
+    "(empty inputs, ties, negative values, helper functions, exact return types) without repetition, "
+    "then write a complete, bug-free Python solution."
 )
 
 
@@ -165,6 +168,43 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=0,
         help="If >0, also compute 4-gram repetition on the last N words of <think> and take max(global, tail).",
+    )
+    parser.add_argument(
+        "--correct-len-bonus",
+        type=float,
+        default=0.0,
+        help="Extra reward up to this value for concise, closed, CORRECT math rollouts (floored at 512t).",
+    )
+    parser.add_argument(
+        "--missing-format-penalty",
+        type=float,
+        default=0.0,
+        help="Penalty when </think> closes but final answer lacks \\boxed{} or ```python```.",
+    )
+    parser.add_argument(
+        "--safe-opd-unclosed",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Clamp adv_opd <= 0 on unclosed or high-repetition rollouts so OPD never reinforces loops.",
+    )
+    parser.add_argument(
+        "--skip-all-unclosed",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Skip groups where 0 rollouts closed </think> (Dynamic Sampling anti-loop filter).",
+    )
+    parser.add_argument(
+        "--drgrpo-norm",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Mildly scale per-trajectory advantages inversely with completion length (clamped [0.5, 1.4]).",
+    )
+    parser.add_argument("--drgrpo-ref-len", type=float, default=1024.0)
+    parser.add_argument(
+        "--lr-end",
+        type=float,
+        default=None,
+        help="Optional final learning rate for cosine decay across steps.",
     )
 
     parser.add_argument("--kl-coef", type=float, default=0.25)
@@ -430,6 +470,31 @@ def scheduled_kl_coef(step: int, total_steps: int, kl_start: float, kl_end: floa
     return float(kl_start + frac * (kl_end - kl_start))
 
 
+def scheduled_lr(step: int, total_steps: int, lr_start: float, lr_end: float | None) -> float:
+    if lr_end is None or total_steps <= 1:
+        return float(lr_start)
+    frac = min(1.0, max(0.0, (step - 1) / float(total_steps - 1)))
+    cosine = 0.5 * (1.0 + math.cos(math.pi * frac))
+    return float(lr_end + cosine * (lr_start - lr_end))
+
+
+def compute_correct_length_bonus(
+    correct: bool,
+    think_closed: bool,
+    completion_len: int,
+    max_tokens: int,
+    overlong_cache: int,
+    max_bonus: float,
+    min_len_floor: int = 512,
+) -> float:
+    if not (correct and think_closed) or max_bonus <= 0.0:
+        return 0.0
+    safe_limit = max(min_len_floor + 256, max_tokens - max(0, overlong_cache))
+    eff_len = max(min_len_floor, completion_len)
+    frac = max(0.0, 1.0 - float(eff_len - min_len_floor) / float(safe_limit - min_len_floor))
+    return float(max_bonus * frac)
+
+
 def pick_system_prompt(use_dropout: bool, rng: random.Random) -> str:
     if not use_dropout:
         return ""
@@ -445,8 +510,14 @@ def combine_advantages(
     adv_grpo: float,
     adv_opd: np.ndarray,
     adv_clip: float,
+    completion_len: int = 1024,
+    drgrpo_norm: bool = False,
+    drgrpo_ref_len: float = 1024.0,
 ) -> np.ndarray:
     combined = adv_opd + float(adv_grpo)
+    if drgrpo_norm:
+        scale = float(np.clip(drgrpo_ref_len / max(float(completion_len), 512.0), 0.50, 1.40))
+        combined = combined * scale
     return np.clip(combined, -adv_clip, adv_clip).astype(np.float32)
 
 
@@ -494,6 +565,9 @@ async def rollout_and_score_group(
     rep_threshold: float,
     rep_penalty_max: float,
     tail_rep_words: int,
+    correct_len_bonus: float,
+    missing_format_penalty: float,
+    safe_opd_unclosed: bool,
     code_timeout_sec: int,
     kl_coef: float,
     kl_clip: float,
@@ -561,8 +635,18 @@ async def rollout_and_score_group(
             else rep_4gram
         )
         effective_rep = max(rep_4gram, tail_rep_4gram)
+        if safe_opd_unclosed and ((not closed) or (effective_rep >= rep_threshold)):
+            adv_opd = np.minimum(adv_opd, 0.0).astype(np.float32)
 
         base_reward = 1.0 if correct else 0.0
+        len_bonus = (
+            compute_correct_length_bonus(
+                correct, closed, len(comp_ids), max_tokens, overlong_cache, correct_len_bonus
+            )
+            if problem.domain == "math"
+            else 0.0
+        )
+        fmt_pen = -float(missing_format_penalty) if (closed and not has_fmt and missing_format_penalty > 0.0) else 0.0
         len_pen = compute_overlong_penalty(
             len(comp_ids),
             closed,
@@ -572,7 +656,7 @@ async def rollout_and_score_group(
             unclosed_penalty=unclosed_penalty,
         )
         rep_pen = compute_repetition_penalty(effective_rep, rep_threshold, rep_penalty_max)
-        total_reward = base_reward + len_pen + rep_pen
+        total_reward = base_reward + len_bonus + fmt_pen + len_pen + rep_pen
 
         return HybridTrajectory(
             domain=problem.domain,
@@ -682,6 +766,12 @@ async def main() -> None:
             "rep_threshold": args.rep_threshold,
             "rep_penalty_max": args.rep_penalty_max,
             "tail_rep_words": args.tail_rep_words,
+            "correct_len_bonus": args.correct_len_bonus,
+            "missing_format_penalty": args.missing_format_penalty,
+            "safe_opd_unclosed": args.safe_opd_unclosed,
+            "skip_all_unclosed": args.skip_all_unclosed,
+            "drgrpo_norm": args.drgrpo_norm,
+            "lr_end": args.lr_end,
             "kl_coef": args.kl_coef,
             "kl_coef_end": args.kl_coef_end,
             "kl_clip": args.kl_clip,
@@ -723,6 +813,12 @@ async def main() -> None:
     for step in progress:
         step_t0 = time.time()
         cur_kl_coef = scheduled_kl_coef(step, args.steps, args.kl_coef, args.kl_coef_end)
+        cur_lr = scheduled_lr(step, args.steps, args.learning_rate, args.lr_end)
+        step_adam_params = trio.AdamParams(
+            learning_rate=cur_lr,
+            beta1=args.beta1,
+            beta2=args.beta2,
+        )
         student_sampler = await await_maybe(
             training_client.save_weights_and_get_sampling_client_async()
         )
@@ -781,6 +877,9 @@ async def main() -> None:
                     rep_threshold=args.rep_threshold,
                     rep_penalty_max=args.rep_penalty_max,
                     tail_rep_words=args.tail_rep_words,
+                    correct_len_bonus=args.correct_len_bonus,
+                    missing_format_penalty=args.missing_format_penalty,
+                    safe_opd_unclosed=args.safe_opd_unclosed,
                     code_timeout_sec=args.code_timeout_sec,
                     kl_coef=cur_kl_coef,
                     kl_clip=args.kl_clip,
@@ -795,18 +894,29 @@ async def main() -> None:
         all_adv_grpo: list[float] = []
         all_adv_total_list: list[np.ndarray] = []
         non_deg_groups = 0
+        skipped_unclosed_groups = 0
 
         for grp in groups:
             if not grp:
                 continue
             all_trajs.extend(grp)
+            if args.skip_all_unclosed and not any(tr.think_closed for tr in grp):
+                skipped_unclosed_groups += 1
+                continue
             rewards = np.asarray([tr.total_reward for tr in grp], dtype=np.float64)
             mean_r = float(rewards.mean())
             if float(rewards.std()) > 1e-6:
                 non_deg_groups += 1
             for tr in grp:
                 adv_grpo = float(tr.total_reward - mean_r) if len(grp) > 1 else 0.0
-                adv_total = combine_advantages(adv_grpo, tr.adv_opd, args.adv_clip)
+                adv_total = combine_advantages(
+                    adv_grpo,
+                    tr.adv_opd,
+                    args.adv_clip,
+                    completion_len=len(tr.completion_ids),
+                    drgrpo_norm=args.drgrpo_norm,
+                    drgrpo_ref_len=args.drgrpo_ref_len,
+                )
                 all_adv_grpo.append(adv_grpo)
                 all_adv_total_list.append(adv_total)
                 datums.append(
@@ -824,7 +934,7 @@ async def main() -> None:
                 datums,
                 loss_fn="importance_sampling",
             )
-            opt_future = await training_client.optim_step_async(adam_params)
+            opt_future = await training_client.optim_step_async(step_adam_params)
             fb_result = await fb_future
             await opt_future
 
@@ -848,7 +958,9 @@ async def main() -> None:
 
         metrics_payload: dict[str, float] = {
             "grpo/non_degenerate_group_ratio": float(non_deg_groups / max(len(groups), 1)),
+            "grpo/skipped_unclosed_groups": float(skipped_unclosed_groups),
             "grpo/adv_grpo_abs_mean": float(np.mean(np.abs(all_adv_grpo))) if all_adv_grpo else 0.0,
+            "optim/learning_rate": float(cur_lr),
             "opd/kl_coef": float(cur_kl_coef),
             "opd/reverse_kl_mean": float(np.mean(all_rev_kl)),
             "opd/reverse_kl_std": float(np.std(all_rev_kl)),
