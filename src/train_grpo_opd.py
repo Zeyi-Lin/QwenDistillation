@@ -148,6 +148,24 @@ def parse_args() -> argparse.Namespace:
         help="Fraction of prompts drawn from MBPP sanitized Python unit-test tasks (0.0 disables code RLVR).",
     )
     parser.add_argument("--code-timeout-sec", type=int, default=5)
+    parser.add_argument(
+        "--mbpp-min-code-chars",
+        type=int,
+        default=0,
+        help="Minimum reference code length (chars) to filter trivial 1-liner MBPP tasks.",
+    )
+    parser.add_argument(
+        "--docstring-mbpp",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Format MBPP tasks as Python function stub + docstring completion prompts (matching real code completion style).",
+    )
+    parser.add_argument(
+        "--code-max-tokens",
+        type=int,
+        default=0,
+        help="Optional tighter max_tokens specifically for code rollouts (0 uses --max-tokens).",
+    )
 
     parser.add_argument("--steps", type=int, default=40)
     parser.add_argument("--batch-size", type=int, default=4)
@@ -345,7 +363,11 @@ def extract_mbpp_signature(code: str, first_test: str) -> str:
     return m.group(1).strip() if m else ""
 
 
-def load_mbpp_problems(seed: int) -> list[RLProblem]:
+def load_mbpp_problems(
+    seed: int,
+    min_code_chars: int = 0,
+    docstring_format: bool = False,
+) -> list[RLProblem]:
     """Load MBPP sanitized tasks (strictly disjoint from HumanEval) for executable code RLVR."""
     ds_dict = load_dataset("google-research-datasets/mbpp", "sanitized")
     problems: list[RLProblem] = []
@@ -359,14 +381,34 @@ def load_mbpp_problems(seed: int) -> list[RLProblem]:
             imports = [str(imp).strip() for imp in (row.get("test_imports") or []) if str(imp).strip()]
             if not prompt or not tests:
                 continue
+            if min_code_chars > 0 and len(code.strip()) < min_code_chars:
+                continue
             sig = extract_mbpp_signature(code, tests[0])
-            sig_line = f"Implement `{sig}`" if sig else "Implement the required Python function"
-            user_content = (
-                f"{prompt}\n\n"
-                f"{sig_line} and return your complete working Python solution "
-                "inside a single ```python``` code block.\n\n"
-                f"Example test:\n```python\n{tests[0]}\n```"
-            )
+            if docstring_format and sig:
+                imp_prefix = ("\n".join(imports) + "\n\n") if imports else ""
+                doc_prompt = prompt.replace('"""', "'''")
+                stub = (
+                    f"{imp_prefix}{sig}\n"
+                    f'    """\n'
+                    f"    {doc_prompt}\n"
+                    f"    >>> {tests[0].removeprefix('assert ').strip()}\n"
+                    f'    """\n'
+                )
+                fn_name = sig.split("def ", 1)[-1].split("(", 1)[0].strip()
+                user_content = (
+                    f"Complete the following Python function `{fn_name}`. "
+                    "Return the complete working Python implementation (including any needed imports, "
+                    "helper functions, and the function definition) inside a single ```python``` code block.\n\n"
+                    f"```python\n{stub}```"
+                )
+            else:
+                sig_line = f"Implement `{sig}`" if sig else "Implement the required Python function"
+                user_content = (
+                    f"{prompt}\n\n"
+                    f"{sig_line} and return your complete working Python solution "
+                    "inside a single ```python``` code block.\n\n"
+                    f"Example test:\n```python\n{tests[0]}\n```"
+                )
             test_code = "\n".join(imports + tests)
             task_id = row.get("task_id", len(problems))
             problems.append(
@@ -381,7 +423,10 @@ def load_mbpp_problems(seed: int) -> list[RLProblem]:
         raise ValueError("Failed to load any MBPP sanitized code problems.")
     rng = random.Random(seed + 77)
     rng.shuffle(problems)
-    print(f"Loaded MBPP sanitized code RLVR problems: {len(problems)} (seed={seed})")
+    print(
+        f"Loaded MBPP sanitized code RLVR problems: {len(problems)} "
+        f"(min_chars={min_code_chars}, docstring={docstring_format}, seed={seed})"
+    )
     return problems
 
 
@@ -703,7 +748,11 @@ async def main() -> None:
     math_problems = load_deepmath_problems(args)
     code_problems: list[RLProblem] = []
     if args.code_ratio > 0.0:
-        code_problems = load_mbpp_problems(args.seed)
+        code_problems = load_mbpp_problems(
+            args.seed,
+            min_code_chars=args.mbpp_min_code_chars,
+            docstring_format=args.docstring_mbpp,
+        )
 
     service_client = trio.ServiceClient()
     if init_state_path:
@@ -795,6 +844,13 @@ async def main() -> None:
         top_p=args.top_p,
         stop=[student_tpl.eos_token],
     )
+    code_max_tokens = args.code_max_tokens if args.code_max_tokens > 0 else args.max_tokens
+    code_sampling_params = trio.SamplingParams(
+        max_tokens=code_max_tokens,
+        temperature=args.temperature,
+        top_p=args.top_p,
+        stop=[student_tpl.eos_token],
+    )
     adam_params = trio.AdamParams(
         learning_rate=args.learning_rate,
         beta1=args.beta1,
@@ -868,10 +924,10 @@ async def main() -> None:
                     student_tokenizer=student_tokenizer,
                     teacher_tokenizer=teacher_tokenizer,
                     prompt_ends_with_think=student_tpl.prompt_ends_with_think,
-                    sampling_params=sampling_params,
+                    sampling_params=code_sampling_params if prob.domain == "code" else sampling_params,
                     group_size=args.group_size,
-                    max_tokens=args.max_tokens,
-                    overlong_cache=args.overlong_cache,
+                    max_tokens=code_max_tokens if prob.domain == "code" else args.max_tokens,
+                    overlong_cache=min(args.overlong_cache, code_max_tokens // 3) if prob.domain == "code" else args.overlong_cache,
                     overlong_penalty_max=args.overlong_penalty_max,
                     unclosed_penalty=args.unclosed_penalty,
                     rep_threshold=args.rep_threshold,
