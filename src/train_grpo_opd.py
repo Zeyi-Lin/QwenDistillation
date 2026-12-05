@@ -233,6 +233,18 @@ def parse_args() -> argparse.Namespace:
         help="Optional final kl_coef for linear annealing across training steps.",
     )
     parser.add_argument("--kl-clip", type=float, default=5.0)
+    parser.add_argument(
+        "--kl-correct-mult",
+        type=float,
+        default=1.0,
+        help="Multiplier on kl_coef for closed CORRECT rollouts (<1.0 preserves concise student solutions).",
+    )
+    parser.add_argument(
+        "--kl-wrong-mult",
+        type=float,
+        default=1.0,
+        help="Multiplier on kl_coef for WRONG rollouts (>1.0 strengthens 27B teacher correction).",
+    )
     parser.add_argument("--adv-clip", type=float, default=5.0)
 
     parser.add_argument("--temperature", type=float, default=0.8)
@@ -616,6 +628,8 @@ async def rollout_and_score_group(
     code_timeout_sec: int,
     kl_coef: float,
     kl_clip: float,
+    kl_correct_mult: float,
+    kl_wrong_mult: float,
     sem: asyncio.Semaphore,
 ) -> list[HybridTrajectory]:
     student_msgs = build_user_messages(student_sys_prompt, problem.user_content)
@@ -655,7 +669,6 @@ async def rollout_and_score_group(
         t_lp = np.asarray([float(v) for v in t_lps_raw], dtype=np.float32)
         rev_kl = s_lp - t_lp
         clipped_kl = np.clip(rev_kl, -kl_clip, kl_clip)
-        adv_opd = (-kl_coef * clipped_kl).astype(np.float32)
 
         raw_text = (seq.text or "").strip()
         think_text, answer_text, closed = extract_think_and_answer(
@@ -672,6 +685,10 @@ async def rollout_and_score_group(
         else:
             has_fmt = closed and (extract_boxed(answer_text) is not None)
             correct = closed and grade_math_semantic(answer_text, problem.answer)
+
+        # Asymmetric Selective 27B OPD Gating: stronger teacher pull on wrong, lighter on correct closed
+        eff_kl_coef = kl_coef * (kl_correct_mult if (correct and closed) else kl_wrong_mult)
+        adv_opd = (-eff_kl_coef * clipped_kl).astype(np.float32)
 
         rep_4gram = compute_ngram_repetition(think_text, n=4) if think_text else 0.0
         tail_rep_4gram = (
@@ -823,6 +840,8 @@ async def main() -> None:
             "lr_end": args.lr_end,
             "kl_coef": args.kl_coef,
             "kl_coef_end": args.kl_coef_end,
+            "kl_correct_mult": args.kl_correct_mult,
+            "kl_wrong_mult": args.kl_wrong_mult,
             "kl_clip": args.kl_clip,
             "adv_clip": args.adv_clip,
             "difficulty_min": args.difficulty_min,
@@ -939,6 +958,8 @@ async def main() -> None:
                     code_timeout_sec=args.code_timeout_sec,
                     kl_coef=cur_kl_coef,
                     kl_clip=args.kl_clip,
+                    kl_correct_mult=args.kl_correct_mult,
+                    kl_wrong_mult=args.kl_wrong_mult,
                     sem=sem,
                 )
                 for prob, sys_p, t_sys_p in batch_specs
