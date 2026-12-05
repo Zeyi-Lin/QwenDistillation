@@ -1,7 +1,7 @@
 # 实验报告：Claude Fable 纯思维链蒸馏 Qwen3.5-4B（PyTRIO）
 
-> **报告状态**：✅ 完整五阶段闭环（`base` → `sft-v2` → `opsd-v2` → `grpo-v1` → **`grpo-opd-v2`** → **`grpo-opd-v3`**）+ **`Qwen/Qwen3.8-27B` 教师天花板标定** 全部完成  
-> **对应计划**：[experiment-plan.md](experiment-plan.md) | **深度脉络**：[experiment-analysis-and-roadmap.md](experiment-analysis-and-roadmap.md)  
+> **报告状态**：✅ 完整五阶段基线（`base` → `sft-v2` → `opsd-v2` → `grpo-v1` → `grpo-opd-v2` → `grpo-opd-v3`）+ **`Qwen/Qwen3.8-27B` 教师天花板标定** + **10 轮 AutoResearch 自主优化（新 SOTA `ar-exp09_group6_asym_opd`，`PRIMARY_SCORE = 80.3679`）** 全部完成  
+> **对应计划**：[experiment-plan.md](experiment-plan.md) | **深度脉络**：[experiment-analysis-and-roadmap.md](experiment-analysis-and-roadmap.md) | **AutoResearch 章程**：[program.md](../program.md)  
 > **SwanLab 项目**：`qwen35-4b-fable-cot`  
 > **最后更新**：2026-12-05
 
@@ -11,17 +11,21 @@
 
 ![Qwen3.5-4B Reasoning Distillation Benchmark](assets/benchmark_overview.png)
 
-- **全项目双场景冠军 Checkpoints（均已与 `Qwen/Qwen3.8-27B` 教师天花板同台标定）**：
-  1. **4K 实用预算 & 极致性价比冠军：`grpo-opd-v2`**（`trio://run_f3m4tpu9ql7b/sampler_weights/grpo-opd-v2`）
-     - **空系统提示 4K**：`MATH-500` **`24% → 70%`（+46%，已收复 4B→27B 差距的 79.3%）**，数理+代码综合 **`45.8% → 75.9%`（+30.1%）**，平均 `<think>` 压缩 **`-51.3%`**（`1,297t`），Token 效率 **`3.40×`**；
-     - **带系统提示 4K**：`MATH-500` **`72%`（语义 `73%`，闭合条件准确率 `96.0%`，收复 27B 差距的 82.8%）**，`HumanEval` **`86%`**，数理+代码综合 **`78.31%`**，指令遵循 **`100%`**，平均 `<think>` 仅 **`1,155` tokens（历史最短）**，Token 效率 **`3.94×`（`0.6780`）**；
-     - **8K 代码反超 27B**：8K 空系统提示下 `HumanEval` 达 **`90.0%`（45/50）**，代码总通过率 **`91.07%`**，均超过 `Qwen/Qwen3.8-27B` 教师本身（`88.0% / 89.29%`）。
-  2. **8K 高难度竞赛 & 盲评 CoT 冠军：`grpo-opd-v3`**（`trio://run_pwfrbup331ib/sampler_weights/grpo-opd-v3`，在 `v2` 基础上切入 75% `DeepMath [4.5, 8.0]` 难题 + 25% `MBPP` 代码单测 + 尾段反死循环 + 27B 强牵引 OPD 续训 60 步）
-     - **空系统提示 8K（全项目 4B 最高绝对准确率）**：`MATH-500` **`47% → 74%`（语义 `76%`，+27%/+29% vs Base，较 `v2-8k` 再涨 +5%/+7%）**，数学总准确率 **`76.36%`**（内置 10 题 `100%`），数理+代码综合 **`78.92%`（全项目 4B 历史最高）**，`<think>` 闭合率 **`85.80%`（历史最高）**，截断率 **`14.20%`（历史最低）**，平均 `<think>` 比 Base 8K 少用 **`-52.0%`**（`2,059 vs 4,293` tokens），8K Token 效率 **`2.65×`**；
-     - **`Qwen/Qwen3.8-27B` 27B 强裁判盲测（30 题随机 A/B，空 sys 4K）**：对 `base` 斩获全项目历史最高 **`80.0%` 胜率（`24W / 3T / 3L`）**，综合分 **`2.892 → 4.216（+1.324）`**，其中 **`clarity = 4.533`、`verification = 4.100`** 均创全项目历史最高分！
-  3. **锚点天花板：`Qwen/Qwen3.8-27B`（180 题同口径标定）**
-     - 4K：`MATH-500 82%（语义 84%）`、`HumanEval 88%`、综合 `85.5%`、平均 `<think> 952t`、4-gram 重复率仅 `0.123`（死循环 **`0 题`**）；
-     - 8K：`MATH-500 88%（语义 89%）`、`HumanEval 88%`、综合 `89.2%`、平均 `<think> 1,235t`、4-gram 重复率仅 `0.126`（死循环 **`0 题`**）。
+- **全项目最新总冠军 Checkpoint（AutoResearch 10 轮自主迭代 SOTA）**：**`ar-exp09_group6_asym_opd`**（`PRIMARY_SCORE = 80.3679`，较 `grpo-opd-v2` 涨 **`+4.75`**、较 `grpo-opd-v3` 涨 **`+6.90`**）
+  - **PyTRIO Sampler Weights**：`trio://run_srb97z57yasi/sampler_weights/ar-exp09_group6_asym_opd`
+  - **PyTRIO Training State**：`trio://run_srb97z57yasi/weights/ar-exp09_group6_asym_opd-state`
+  - **完整谱系**：`grpo-opd-v2 (75.62)` → `exp06_pure_math_safe_opd (76.90)` → `exp07_docstring_code_protect (79.64)` → **`exp09_group6_asym_opd (80.37)`**
+  - **全维度战绩（180 题严格闭合口径：100 `MATH-500` + 50 `HumanEval` + 30 内置）**：
+    - **空系统提示 4K（原生零提示，全项目历史最高 4B 综合分）**：`MATH-500` **`24% → 78.0%`（+54%，收复 4B→27B 差距的 `93.1%`！）**，`HumanEval` **`84.0%`**，数理+代码综合 **`45.8% → 81.93%`（+36.1%）**，指令遵循 **`100%`**，`<think>` 闭合率 **`88.64%`**（几乎追平 27B 的 `89.8%`），平均 `<think>` 压缩 **`-58.3%`**（仅 **`1,111.6` tokens**），Token 效率 **`4.29×`（`0.7370`）**；
+    - **带系统提示 4K（Tier-2 Promote 确认）**：`MATH-500` **`73.0%`（语义 `74.0%`）**，平均 `<think>` 仅 **`1,076.9` tokens（全项目历史最短）**，Token 效率 **`4.20×`**；
+    - **空系统提示 8K**：`MATH-500` **`73.0%`（语义 `74.0%`）**，`HumanEval` **`86.0%`**，综合 **`79.52%`**，平均 `<think>` 比 Base 8K 少用 **`-57.6%`**（`1,822.5 vs 4,293.4` tokens），Token 效率 **`3.02×`**；
+    - **`Qwen/Qwen3.8-27B` 27B 强裁判盲测（30 题随机 A/B，空 sys 4K）**：对 `base` 斩获全项目历史最高 **`86.2%` 胜率（`25W / 3T / 1L`）**，综合分 **`2.879 → 4.353（+1.474）`**（其中 `clarity 4.66`、`faithfulness 4.38`、`conciseness 4.38 (+2.10)` 均创全项目历史最高）；对 `grpo-opd-v2` 亦以 **`4.108 vs 4.016（+0.092）`** 胜出！
+  - **专项强力备选 Checkpoints**：
+    - **`ar-exp07_docstring_code_protect`**（`PRIMARY_SCORE = 79.6434`）：4K & 8K `HumanEval` 双达 **`88.0%`**（全面追平 27B 教师），`MATH-500` `71% / 77%`，`CLOSE_8K = 91.5%`；
+    - **`ar-exp10_final_g6_asym_polish`**（`PRIMARY_SCORE = 79.6461`）：全项目 8K 极限纪录保持者——**`MATH-500 8K = 80.0%`**、**`Math+Code 8K = 83.1%`**、**`THINK_8K = 1,531t (-64.3%)`**、**`CLOSE_8K = 92.6%`**！
+  - **锚点天花板：`Qwen/Qwen3.8-27B`（180 题同口径标定，`PRIMARY_SCORE ≈ 86.77`）**：
+    - 4K：`MATH-500 82%（语义 84%）`、`HumanEval 88%`、综合 `85.5%`、平均 `<think> 952t`、4-gram 重复率仅 `0.123`（死循环 **`0 题`**）；
+    - 8K：`MATH-500 88%（语义 89%）`、`HumanEval 88%`、综合 `89.2%`、平均 `<think> 1,235t`、4-gram 重复率仅 `0.126`（死循环 **`0 题`**）。
 - **Round 3 揭示的三大核心科学发现（极具工程与研究价值）**：
   1. **发现一：System Prompt 触发器过拟合（System-Prompt Binding）**：同一权重 `E3-40` 在同一批 100 道 `MATH-500` 上，带训练系统提示词考 **`70%`**（思考均值 `1,758` tokens），去掉系统提示词后直接退回 Base 风格（`"Here's my thought process..."`）并跌至 **`21%`**（思考均值 `3,530` tokens）。根因是 1,600 条训练样本 100% 绑定了同一句固定 System Prompt，LoRA 学会了条件触发。**启示**：后续 SFT/OPSD 必须做 **System Prompt Dropout（如 50% 空系统提示 + 50% 多样化提示）**。
   2. **发现二：Stage 1 SFT 不可或缺（E2 Pure OPSD 无法独立破局）**：跳过 SFT 直接从 Base 跑 60 步 Pure OPSD（`E2`），在 `MATH-500`（`21% vs 24%`）和 `HumanEval`（`82% vs 82%`）上均未能超越 Base，且思考长度反而变长。原因是冻结的 step-0 Base Teacher 本身偏好冗长 CoT，不先经 SFT 打开短链模式，纯 OPSD 难以靠自身探索跳出过度思考陷阱。
@@ -60,7 +64,11 @@
 | **teacher-27b Eval ×2** | 27B 教师天花板标定（4K/8K） | `eval-teacher-27b-{4k, 8k}` | `x8blfjlo` / `1w9tn0gr` | `Qwen/Qwen3.8-27B` 空 sys 180 题双预算锚点 | `Qwen/Qwen3.8-27B` | ✅ |
 | **grpo-opd-v3 (Train)** | Stage 5 多领域难题 GRPO+27B OPD | `grpo-opd-v3` | `85h4hfat` | 从 `grpo-opd-v2` 续训，75% DeepMath `[4.5,8.0]` + 25% MBPP，`steps=60, kl=0.30→0.20, tail_rep=350w, unclosed=-0.3` | Sampler: `trio://run_pwfrbup331ib/sampler_weights/grpo-opd-v3`<br>State: `trio://run_pwfrbup331ib/weights/grpo-opd-v3-state` | ✅ |
 | **grpo-opd-v3 Eval ×3** | 4K 空sys / 4K 带sys / 8K 空sys | `eval-grpo-opd-v3-{4k, 4k-sys, 8k}` | `n9j182e6` / `p222lsw1` / `4061wxcm` | 180 题三路并行评测（8K 创 `74%/76%` 与 `78.9%` 综合新高） | 同 `grpo-opd-v3` Sampler | ✅ |
-| **grpo-opd-v3 Judge ×2 (27B)** | `Qwen/Qwen3.8-27B` 强裁判盲评 | `judge-grpo-opd-v3-vs-{base, v2}` | `ts336iji` / `pdr0m1mb` | 30 题随机 A/B 盲测（vs Base **`80.0%` 历史最高胜率**） | — | ✅ |
+| **grpo-opd-v3 Judge ×2 (27B)** | `Qwen/Qwen3.8-27B` 强裁判盲评 | `judge-grpo-opd-v3-vs-{base, v2}` | `ts336iji` / `pdr0m1mb` | 30 题随机 A/B 盲测（vs Base `80.0%` 胜率） | — | ✅ |
+| **ar-exp06 (KEEP)** | AutoResearch #6 Safe-OPD 纯数学 | `ar-exp06_pure_math_safe_opd` | `rqa1efz6` | `v2` 起步，Safe-OPD + 跳过全未闭合 + Dr.GRPO + 512t 下限简洁奖 + Cosine LR，`SCORE=76.90` | Sampler: `trio://run_.../ar-exp06`（见 `results/runs/ar-exp06_pure_math_safe_opd.json`） | ✅ |
+| **ar-exp07 (KEEP)** | AutoResearch #7 Docstring 代码护航 | `ar-exp07_docstring_code_protect` | `9vphvi7a` | `exp06` 起步，12.5% Docstring-Stub MBPP (`max_tok=1536`)，`SCORE=79.64`，4K/8K `HE=88%/88%` | State: `trio://run_ji8ps7ndlb3d/weights/ar-exp07_docstring_code_protect-state` | ✅ |
+| **ar-exp09 (SOTA KEEP)** | AutoResearch #9 Group6 + 非对称 OPD | `ar-exp09_group6_asym_opd` | `k16ltiem` | `exp07` 起步，`g=6, bs=3`，答对 `0.5×` / 答错 `1.4×` 27B OPD，**`SCORE=80.37`**（`M4K=78%, T4K=1112t`） | Sampler: `trio://run_srb97z57yasi/sampler_weights/ar-exp09_group6_asym_opd`<br>State: `trio://run_srb97z57yasi/weights/ar-exp09_group6_asym_opd-state` | ✅ |
+| **ar-exp09 Promote** | Tier-2 晋级确认（4K+sys + 27B 盲评×2） | `ar-exp09_group6_asym_opd-4k-sys` / `judge-ar-exp09-vs-{base,v2}` | — | 4K+sys `73%/1077t`，27B 盲评 vs Base **`86.2%` 胜率（`25W-3T-1L`, `+1.474`）** | 同 `ar-exp09` Sampler | ✅ |
 
 ---
 
@@ -443,9 +451,44 @@
 | **`base` vs `grpo-opd-v3`** | **`24W / 3T / 3L` (80.0%，历史最高)** | **`3.60 → 4.53 (+0.93)`** | **`3.03 → 4.10 (+1.07)`** | `2.60 → 4.03 (+1.43)` | `2.33 → 4.20 (+1.87)` | **`2.892 → 4.216 (+1.324)`** |
 | **`grpo-opd-v2` vs `grpo-opd-v3`** | `13W / 3T / 14L` | `4.40 → 4.37 (-0.03)` | **`3.77 → 3.83 (+0.07)`** | `4.23 → 4.03 (-0.20)` | `3.87 → 3.77 (-0.10)` | `4.067 → 4.000 (-0.067)` |
 
-### 13.4 最终生产选型指南（双冠互补）
-- **4K 实用预算 / 低延迟生产部署**：首选 **`grpo-opd-v2`**（`trio://run_f3m4tpu9ql7b/sampler_weights/grpo-opd-v2`）——4K 空 sys `70%` / 带 sys `72%`（`3.94×` 效率），8K `HumanEval 90%`。
-- **8K 深度数学推理 / 高质量教学级 CoT**：首选 **`grpo-opd-v3`**（`trio://run_pwfrbup331ib/sampler_weights/grpo-opd-v3`）——8K `MATH-500 74%/76%`、`78.9%` 全项目最高 4B 综合分、`85.8%` 最高闭合率、27B 盲评 **`80.0%` 胜率**（`clarity 4.53`、`verification 4.10`）。
+### 13.4 最终生产选型指南（被 Section 14 AutoResearch SOTA 进一步刷新）
+- 在进入 AutoResearch 之前，`grpo-opd-v2`（4K `75.62`）与 `grpo-opd-v3`（8K `74%/76%`）构成双冠；经过 Section 14 的 10 轮自主迭代后，**`ar-exp09_group6_asym_opd`（`80.37`）**已成为全项目新总冠军。
+
+---
+
+## 14. AutoResearch 10 轮自主迭代优化（`75.62 → 80.37`，`MATH-500 4K = 78.0%`）
+
+> 本阶段严格遵循 Karpathy AutoResearch 范式与只读章程 [program.md](../program.md)（只读评分器 [score_experiment.py](../scripts/score_experiment.py) + 冻结编排器 [autoresearch_run.sh](../scripts/autoresearch_run.sh)），在独立分支 `autoresearch/v3-opt-01` 上完成 10 轮串行“假设 → 改动 → 训练 (`<=60 steps`) → 4K/8K 双评测 → 留优/回滚”，零崩溃，全部 3 个 `KEEP` 提交已 fast-forward 合并回 `main`。
+
+### 14.1 10 轮完整排行榜（2 基准 + 10 实验）
+
+| Exp ID | 状态 | Init | Steps | `PRIMARY_SCORE` | Δ vs Best | `M4K` | `C4K` | `M8K` | `C8K` | `T4K` | `T8K` | `CLS 4K/8K` | 核心改动与归因 |
+| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `grpo-opd-v2` | `base` | `grpo-v1` | 40 | `75.6179` | — | `70%` | `82%` | `69%` | `90%` | `1297` | `2233` | `81.8/84.1%` | 初始最高分底座 |
+| `grpo-opd-v3` | `base` | `v2` | 60 | `73.4665` | `-2.15` | `64%` | `82%` | `74%` | `84%` | `1465` | `2059` | `79.5/85.8%` | `[4.5,8.0]` 过难致 4K 未过门控 |
+| `exp01` | `discard` | `v2` | 35 | `71.5653` | `-4.05` | `59%` | `84%` | `72%` | `84%` | `1520` | `2175` | `74.4/84.1%` | 掐紧 `max=3072` + 高 KL 触发未闭合循环污染 |
+| `exp02` | `discard` | `v2` | 35 | `75.3951` | `-0.22` | `66%` | `82%` | `74%` | `90%` | `1411` | `1974` | `84.1/88.1%` | Safe-OPD + Dr.GRPO + 跳过全未闭合（8K 破纪录） |
+| `exp03` | `discard` | `v2` | 40 | `74.3631` | `-1.25` | `68%` | `74%` | `76%` | `88%` | `1323` | `1900` | `81.2/87.5%` | 简洁奖误伤代码（`C4K=74%`），但 `M8K=76%` |
+| `exp04` | `discard` | `v2` | 40 | `75.2215` | `-0.40` | `65%` | `86%` | `74%` | `84%` | `1404` | `1955` | `79.0/86.9%` | 数学专属简洁奖修复代码至 `86%` |
+| `exp05` | `discard` | `v2` | 40 | `72.9757` | `-2.64` | `66%` | `84%` | `69%` | `78%` | `1371` | `2248` | `80.1/80.7%` | 27B RSFT 混 33% 原始 MBPP 过拟合致 `C8K=78%` |
+| **`exp06`** | **`KEEP`** | `v2` | 40 | **`76.8958`** | **`+1.28`** | `70%` | `82%` | `77%` | `80%` | `1237` | `1745` | `84.7/89.8%` | **移除原始 MBPP 负迁移 + Safe-OPD 全套机制** |
+| **`exp07`** | **`KEEP`** | `exp06` | 30 | **`79.6434`** | **`+2.75`** | `71%` | **`88%`** | `77%` | **`88%`** | `1256` | `1746` | `83.5/91.5%` | **12.5% Docstring-Stub 算法 MBPP (`max=1536`) 追平 27B 代码** |
+| `exp08` | `discard` | `exp07` | 35 | `77.7890` | `-1.85` | `70%` | `84%` | `77%` | `86%` | `1315` | `1752` | `83.0/89.2%` | 27B 特权参考解 OPSD 在高阶底座上收窄先验 |
+| **`exp09`** | **`KEEP`** | `exp07` | 35 | **`80.3679`** | **`+0.72`** | **`78%`** | `84%` | `73%` | `86%` | **`1112`** | `1822` | **`88.6`**`/87.5%` | **`group_size=6` + 非对称选择性 27B OPD (`0.5×`对/`1.4×`错)** |
+| `exp10` | `discard` | `exp09` | 30 | `79.6461` | `-0.72` | `71%` | `86%` | **`80%`** | `84%` | `1220` | **`1531`** | `83.5/`**`92.6%`** | `[2.5,6.2]` 8K 创全项目纪录（`M8K=80%, T8K=1531t`） |
+
+### 14.2 总冠军 `ar-exp09_group6_asym_opd` Tier-2 晋级盲评结果
+
+| 对照组（30 题分层随机 A/B，空 sys 4K） | 有效题数 | 胜 / 平 / 负 | `clarity` | `verification` | `faithfulness` | `conciseness` | `overall` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`base` vs `ar-exp09`** | `29 / 30` | **`25W / 3T / 1L` (`86.2%` 历史最高胜率!)** | **`3.55 → 4.66 (+1.10)`** | `3.10 → 4.00 (+0.90)` | **`2.59 → 4.38 (+1.79)`** | **`2.28 → 4.38 (+2.10)`** | **`2.879 → 4.353 (+1.474)`** |
+| **`grpo-opd-v2` vs `ar-exp09`** | `30 / 30` | **`13W / 5T / 12L` (`43.3%` vs `40.0%`)** | `4.33 → 4.50 (+0.17)` | `3.77 → 3.63 (-0.13)` | `4.23 → 4.30 (+0.07)` | **`3.73 → 4.00 (+0.27)`** | **`4.016 → 4.108 (+0.092)`** |
+
+### 14.3 沉淀的三项核心算法洞见
+1. **Safe-OPD 护栏是稳定跨尺寸 OPD 的关键**：在未闭合或高复读轨迹上将 `adv_opd` 截断为 `<= 0`（`--safe-opd-unclosed`）并跳过全未闭合组（`--skip-all-unclosed`），彻底杜绝了 27B OPD 在复读续写 token 上给出正优势的隐患。
+2. **代码对齐的核心在于“格式对齐 + 长度隔离”而非硬堆比例**：原始命令式 MBPP 混 25%–33% 会带来严重负迁移；改写成与真实代码补全一致的 **Python 函数签名 + Docstring Stub**（过滤掉 `<=120` 字符的短小题），仅用 **`12.5%`** 比例 + `code_max_tokens=1536` + 禁用代码简洁奖励，即一举把 4K/8K `HumanEval` 双双推上 **`88.0%`**。
+3. **`group_size=6` + 非对称选择性 27B OPD 实现最终破壁**：扩大组大小降低 GRPO 基线方差，同时对错题加大 27B 纠偏权重（`1.4×`）、对已闭合正解减半 KL 约束（`0.5×`），使 4B 模型在空系统提示 4K 下达到 **`78.0% MATH-500`、`81.93%` 数理代码综合、`1,112t` 均长、`4.29×` 效率与 `86.2%` 27B 盲评胜率**，全面逼近 6.75 倍参数量的 `Qwen/Qwen3.8-27B` 教师！
+
 
 
 
