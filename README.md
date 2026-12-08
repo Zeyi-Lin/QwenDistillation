@@ -2,11 +2,14 @@
 
 使用 **Claude Fable（Fable 5 / 5.1）** 纯思维链数据集、`DeepMath-103K` 与 Docstring 规范化算法 `MBPP` 单测，基于 **PyTRIO** 远程 LoRA 后训练服务构建 **SFT → OPSD → GRPO → GRPO+27B-OPD → 10 轮 AutoResearch 自主优化** 全流程管线，蒸馏优化 `Qwen/Qwen3.5-4B`（并同台标定同词表 **`Qwen/Qwen3.8-27B`** 教师天花板与盲评裁判），使用 **SwanLab** 全流程记录实验。
 
+> - **ModelScope SOTA 权重（LoRA）**：[testUser/Qwen3.5-4B-Fable-RL](https://modelscope.cn/models/testUser/Qwen3.5-4B-Fable-RL)（`ar-exp09_group6_asym_opd`，`PRIMARY_SCORE = 80.37`）
+> - **知乎实战详解**：[QwenFable：一台普通笔记本，用 SFT + RL + AutoResearch 把 4B 小模型训到逼近 27B](https://zhuanlan.zhihu.com/p/2113424234567550455)
+
 ## 实验总览（全阶段演进 & AutoResearch SOTA `80.37` vs `Qwen3.8-27B`）
 
 ![Qwen3.5-4B Reasoning Distillation Benchmark](docs/assets/benchmark_overview.png)
 
-- **全项目总冠军（AutoResearch SOTA `ar-exp09_group6_asym_opd`，`PRIMARY_SCORE = 80.37`）**：
+- **全项目总冠军（AutoResearch SOTA [`ar-exp09_group6_asym_opd`](https://modelscope.cn/models/testUser/Qwen3.5-4B-Fable-RL)，`PRIMARY_SCORE = 80.37`）**：
   - **空系统提示 4K（原生零提示）**：`MATH-500` **`24% → 78.0%`（+54%，收复 4B→27B 差距 93.1%！）**、`HumanEval` **`84.0%`**、数理+代码综合 **`81.93%`（全项目 4B 历史最高）**、`<think>` 闭合率 **`88.6%`**、平均 `<think>` 仅 **`1,112t`（-58.3%）**、Token 效率 **`4.29×`**；
   - **带系统提示 4K（Tier-2 Promote）**：`MATH-500` **`73%`（语义 `74%`）**、平均 `<think>` **`1,077t`（全项目最短）**、Token 效率 **`4.20×`**；
   - **`Qwen/Qwen3.8-27B` 盲测盲评（30 题）**：对 Base **`86.2%` 历史最高胜率（`25W-3T-1L`）**，综合分 **`2.88 → 4.35（+1.47）`**（`clarity 4.66`、`conciseness +2.10`），并正面击败 `grpo-opd-v2`（`+0.092`）；
